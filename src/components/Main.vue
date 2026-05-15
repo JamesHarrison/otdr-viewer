@@ -70,6 +70,20 @@ function fmtSlopeUnit(dB_per_km: number | null | undefined, digits = 3): string 
   return `${toSlopeDisp(dB_per_km, fileStore.distanceUnit).toFixed(digits)} ${slopeLabel.value}`
 }
 
+// Chip / mark-line color for a key event. Matches what we render in the
+// events table so the eye can dart between chart and row.
+//   '0' → non-reflective (blue)
+//   '1' → reflective (orange)
+//   '2' → saturated reflective (red)
+// End-of-fibre is colored separately by the caller using endOfFibreChipColor.
+function eventChipColor(ev: any): string {
+  const k = ev?.event_code?.[0]
+  if (k === '1') return '#fd7e14'   // bs orange
+  if (k === '2') return '#dc3545'   // bs danger
+  return '#0d6efd'                  // bs primary
+}
+function endOfFibreChipColor(): string { return '#198754' /* bs success */ }
+
 function eventCodeToHuman(ec: string) {
   let rets = "";
   if (ec[1] == "E") rets += "End of fibre"
@@ -218,10 +232,40 @@ const chartConfig = computed(() => {
     const data = fileStore.files.get(f) as any
     const event_lines: any[] = []
     if (isPrimary && !fileStore.isComparing && data?.key_events) {
+      const showChips = fileStore.showEventChips
+      // Per-event chip rendered as the markLine label. `silent: true` keeps
+      // hover events on the chart trace instead of the label, and explicit
+      // per-item `label.show` overrides the series-level default below.
+      const chipLabel = (text: string, color: string) => ({
+        show: true,
+        formatter: text,
+        position: 'end',
+        distance: 6,
+        color: '#fff',
+        backgroundColor: color,
+        borderRadius: 9,
+        padding: [2, 7],
+        fontWeight: 'bold',
+        fontSize: 11,
+      })
+      // event_propogation_time is the actual time-from-front-panel of the event.
+      // marker_location_2 is the OTDR's analysis cursor and is often 0 for the
+      // last_key_event, which collapses every chip to x=0.
       for (const e of filteredKeyEvents(data)) {
-        event_lines.push({ xAxis: distCentipsToMeters(data, e.marker_location_2) })
+        const color = eventChipColor(e)
+        event_lines.push({
+          xAxis: distCentipsToMeters(data, e.event_propogation_time),
+          name: `#${e.event_number}`,
+          label: showChips ? chipLabel(String(e.event_number), color) : { show: false },
+        })
       }
-      event_lines.push({ xAxis: distCentipsToMeters(data, data.key_events.last_key_event.marker_location_2) })
+      const lke = data.key_events.last_key_event
+      const lkeColor = endOfFibreChipColor()
+      event_lines.push({
+        xAxis: distCentipsToMeters(data, lke.event_propogation_time),
+        name: `#${lke.event_number}`,
+        label: showChips ? chipLabel(String(lke.event_number), lkeColor) : { show: false },
+      })
     }
     // Markers on the current file's series (always shown, even in compare mode)
     const marker_lines: any[] = []
@@ -249,7 +293,7 @@ const chartConfig = computed(() => {
       sampling: 'lttb',
       lineStyle: isPrimary ? { width: 2 } : { width: 1 },
       ...(allLines.length > 0
-        ? { markLine: { symbol: ['none', 'none'], label: { show: false }, data: allLines } }
+        ? { markLine: { symbol: ['none', 'none'], data: allLines } }
         : {}),
       ...(series_cursor_areas.length > 0
         ? {
@@ -770,6 +814,12 @@ function fmt(n: number | null | undefined, digits: number): string {
                  v-on:change="fileStore.setUnitDbm(($event.target as HTMLInputElement).checked)">
           <label class="form-check-label small" for="dbm-toggle">dBm</label>
         </div>
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" id="event-chips-toggle"
+                 :checked="fileStore.showEventChips"
+                 v-on:change="fileStore.setShowEventChips(($event.target as HTMLInputElement).checked)">
+          <label class="form-check-label small" for="event-chips-toggle">Event #</label>
+        </div>
         <button class="btn btn-sm" :class="showSettings ? 'btn-secondary' : 'btn-outline-secondary'"
                 v-on:click="showSettings = !showSettings"
                 title="Trace analysis thresholds + debug">
@@ -1101,6 +1151,7 @@ function fmt(n: number | null | undefined, digits: number): string {
       <table class="table">
         <thead>
           <tr>
+            <th scope="col" style="width: 3em">#</th>
             <th scope="col" class="text-end">Distance ({{ unitLabel }})</th>
             <th scope="col">Type</th>
             <th scope="col" class="text-end">Reflectance (dB)</th>
@@ -1109,6 +1160,12 @@ function fmt(n: number | null | undefined, digits: number): string {
         </thead>
         <tbody>
           <tr v-for="event in filteredKeyEvents(fileStore.currentData)" :key="event.event_number">
+            <td>
+              <span class="badge"
+                    :style="{ backgroundColor: eventChipColor(event), color: '#fff', fontWeight: 'bold' }">
+                {{ event.event_number }}
+              </span>
+            </td>
             <td class="text-end font-monospace">{{ fmtDistVal(distCentipsToMeters(fileStore.currentData, event.event_propogation_time), 2) }}</td>
             <td>
               {{ eventCodeToHuman(event.event_code) }}
@@ -1118,6 +1175,12 @@ function fmt(n: number | null | undefined, digits: number): string {
             <td class="text-end font-monospace">{{ (event.event_loss / 1000.0).toFixed(3) }}</td>
           </tr>
           <tr>
+            <td>
+              <span class="badge"
+                    :style="{ backgroundColor: endOfFibreChipColor(), color: '#fff', fontWeight: 'bold' }">
+                {{ fileStore.currentData.key_events!.last_key_event.event_number }}
+              </span>
+            </td>
             <td class="text-end font-monospace">{{ fmtDistVal(distCentipsToMeters(fileStore.currentData, fileStore.currentData.key_events!.last_key_event.event_propogation_time), 2) }}</td>
             <td>{{ eventCodeToHuman(fileStore.currentData.key_events!.last_key_event.event_code) }}</td>
             <td class="text-end font-monospace">{{ (fileStore.currentData.key_events!.last_key_event.event_reflectance / 1000.0).toFixed(2) }}</td>
@@ -1259,7 +1322,12 @@ function fmt(n: number | null | undefined, digits: number): string {
           </thead>
           <tbody>
             <tr v-for="event in filteredKeyEvents(fileStore.currentData)" :key="event.event_number">
-              <td class="text-end">{{ event.event_number }}</td>
+              <td class="text-end">
+                <span class="badge"
+                      :style="{ backgroundColor: eventChipColor(event), color: '#fff', fontWeight: 'bold' }">
+                  {{ event.event_number }}
+                </span>
+              </td>
               <td class="text-end">{{ fmtDistVal(distCentipsToMeters(fileStore.currentData, event.event_propogation_time), 2) }}</td>
               <td>
                 {{ eventCodeToHuman(event.event_code) }}<span v-if="isLaunchEvent(fileStore.currentData, event)"> (launch)</span>
@@ -1269,7 +1337,12 @@ function fmt(n: number | null | undefined, digits: number): string {
               <td class="text-end">{{ toSlopeDisp(event.attenuation_coefficient_lead_in_fiber / 1000, fileStore.distanceUnit).toFixed(3) }}</td>
             </tr>
             <tr>
-              <td class="text-end">{{ fileStore.currentData.key_events.last_key_event.event_number }}</td>
+              <td class="text-end">
+                <span class="badge"
+                      :style="{ backgroundColor: endOfFibreChipColor(), color: '#fff', fontWeight: 'bold' }">
+                  {{ fileStore.currentData.key_events.last_key_event.event_number }}
+                </span>
+              </td>
               <td class="text-end">{{ fmtDistVal(distCentipsToMeters(fileStore.currentData, fileStore.currentData.key_events.last_key_event.event_propogation_time), 2) }}</td>
               <td>{{ eventCodeToHuman(fileStore.currentData.key_events.last_key_event.event_code) }}</td>
               <td class="text-end">{{ (fileStore.currentData.key_events.last_key_event.event_loss / 1000.0).toFixed(3) }}</td>

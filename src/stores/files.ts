@@ -144,6 +144,9 @@ export const useStore = defineStore('files', {
       // dBm conversion: when on, each trace's Y values are re-referenced so its first
       // sample reads at `launchPowers[file]` dBm (defaults to 0).
       unitDbm: false,
+      // Show numbered chips on the chart at each key-event line, matching the
+      // events-table # column. Default on; users can suppress for dense traces.
+      showEventChips: true,
       launchPowers: new Map<string, number>(),
       // Per-trace visibility in compare overlay (filename in set = hidden from chart).
       hiddenTraces: new Set<string>(),
@@ -336,6 +339,9 @@ export const useStore = defineStore('files', {
     },
     setUnitDbm(v: boolean) {
       this.unitDbm = v
+    },
+    setShowEventChips(v: boolean) {
+      this.showEventChips = v
     },
     setLaunchPower(filename: string, dbm: number) {
       this.$patch((state) => { state.launchPowers.set(filename, dbm) })
