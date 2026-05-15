@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 .yarn
+src-tauri/gen
+src-tauri/target
 
 # Editor directories and files
 .vscode/*

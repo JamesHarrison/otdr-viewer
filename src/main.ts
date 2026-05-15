@@ -17,7 +17,10 @@ import {
 GridComponent,
 TooltipComponent,
 DataZoomComponent,
-MarkAreaComponent
+MarkAreaComponent,
+MarkLineComponent,
+LegendComponent,
+ToolboxComponent
 } from 'echarts/components'
 
 use([
@@ -26,7 +29,10 @@ LineChart,
 GridComponent,
 TooltipComponent,
 DataZoomComponent,
-MarkAreaComponent
+MarkAreaComponent,
+MarkLineComponent,
+LegendComponent,
+ToolboxComponent
 ])
 
 
